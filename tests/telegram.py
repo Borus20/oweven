@@ -90,7 +90,6 @@ class Telegram:
         await self.runner.setup()
         site = web.TCPSite(self.runner, "127.0.0.1", 0)
         await site.start()
-        self.quiet = asyncio.get_running_loop().time()
         return f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
 
     async def stop(self) -> None:
@@ -110,12 +109,16 @@ class Telegram:
         await self.settled()
 
     async def settled(self) -> None:
-        """Waits until the bot has fetched everything and has been silent for a moment."""
-        loop = asyncio.get_running_loop()
-        self.quiet = loop.time()
-        async with asyncio.timeout(10):
-            while self.updates or loop.time() - self.quiet < 0.06:
+        """
+        Waits until the bot has fetched everything and has been silent for a moment. The moment is counted in turns
+        of the loop, not in seconds: on a slow computer the bot may still be thinking when the time is up.
+        """
+        silent, calls = 0, -1
+        async with asyncio.timeout(20):
+            while silent < 6:
                 await asyncio.sleep(0.01)
+                silent = 0 if self.updates or len(self.calls) != calls else silent + 1
+                calls = len(self.calls)
 
     def say(self) -> dict:
         return self.messages[-1]
@@ -137,7 +140,6 @@ class Telegram:
         if method == "getUpdates":
             return web.json_response({"ok": True, "result": await self.new_updates(values.get("offset", 0))})
         self.calls.append(method)
-        self.quiet = asyncio.get_running_loop().time()
         if self.busy_once and method == "sendMessage":
             self.busy_once = False
             slow = {
@@ -157,7 +159,6 @@ class Telegram:
             # they are kept until the bot asks for later ones, so nothing is lost while it is switched off
             self.updates = [u for u in self.updates if u["update_id"] >= offset]
             if self.updates:
-                self.quiet = asyncio.get_running_loop().time()
                 return self.updates
             await asyncio.sleep(0.01)
         return []
