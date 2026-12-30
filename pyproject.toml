@@ -1,0 +1,22 @@
+[project]
+name = "oweven"
+version = "1.0.0"
+description = "Telegram bot for shared expenses"
+requires-python = ">=3.11"
+dependencies = ["aiogram>=3.20,<4", "babel>=2.16", "openpyxl>=3.1"]
+
+[project.scripts]
+oweven = "oweven.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["oweven"]
+
+[tool.setuptools.package-data]
+oweven = ["texts/*.json"]
+
+[tool.black]
+line-length = 120
