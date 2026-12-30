@@ -6,6 +6,7 @@ from collections import defaultdict
 from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
+from hashlib import sha256
 
 from .shares import Part, convert, split
 
@@ -27,6 +28,10 @@ create table if not exists entries (
 create table if not exists shares (
     entry integer not null references entries on delete cascade, person integer not null references people,
     weight integer not null, exact integer, primary key (entry, person)
+) strict;
+create table if not exists commands (
+    chat integer not null references chats on delete cascade on update cascade, message integer not null,
+    text blob not null, primary key (chat, message)
 ) strict;
 create table if not exists rates (
     chat integer not null references chats on delete cascade on update cascade, currency text not null,
@@ -208,17 +213,31 @@ class Store:
             self._changed(chat)
         return self.entry(chat, id)
 
-    def change(self, entry: Entry, amount: int, currency: str, what: str, parts: list[Part]) -> Entry:
+    def change(
+        self, entry: Entry, amount: int, currency: str, what: str, parts: list[Part], kind: str | None = None
+    ) -> Entry:
         split(amount, parts)
         with self.all_or_nothing():
             self.db.execute(
-                "update entries set amount = ?, currency = ?, what = ? where id = ?",
-                [amount, currency, what, entry.id],
+                "update entries set kind = ?, amount = ?, currency = ?, what = ? where id = ?",
+                [kind or entry.kind, amount, currency, what, entry.id],
             )
             self.db.execute("delete from shares where entry = ?", [entry.id])
             self._set_parts(entry.id, parts)
             self._changed(entry.chat)
         return self.entry(entry.chat, entry.id)
+
+    def is_new_text(self, chat: int, message: int, text: str) -> bool:
+        """
+        Telegram repeats messages after a crash and reports edits in which no word has changed. Such a repetition must
+        not bring back a deleted expense or undo what was chosen with the buttons. Only a fingerprint is kept.
+        """
+        print_ = sha256(text.encode()).digest()
+        same = self.db.execute(
+            "select 1 from commands where chat = ? and message = ? and text = ?", [chat, message, print_]
+        ).fetchone()
+        self.db.execute("insert or replace into commands values (?, ?, ?)", [chat, message, print_])
+        return not same
 
     def set_payer(self, entry: Entry, payer: int) -> Entry:
         with self.all_or_nothing():

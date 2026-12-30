@@ -109,6 +109,10 @@ class Cards:
         card.add()
         card.add(self.say("currency_now", currency=self.chat.currency))
         card.add(self.say("currency_change"))
+        joined = [isolated(self.names[p.id]) for p in self.people.values() if p.joins]
+        if joined:
+            card.add()
+            card.add(self.say.line("✓ " + " · ".join(joined)))
         card.row(self.label("join", "j"))
         return card
 
@@ -227,7 +231,7 @@ class Cards:
         card.add(self.say("people"))
         marks = [(p.id, "✓ " if p.joins else "") for p in self.people.values()]
         card.row(*[card.button(mark + self.names[id], f"i:{id}") for id, mark in marks])
-        card.row(self.label("join", "j"))
+        card.row(self.label("join", "j:people"))
         return card
 
     def rates(self) -> Card:

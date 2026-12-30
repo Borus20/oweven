@@ -149,6 +149,10 @@ async def send(message: Message, card: Card) -> Message:
     return await message.answer(**card.message(), disable_notification=True)
 
 
+async def send_entry(message: Message, store: Store, chat: Chat, entry: Entry) -> None:
+    store.set_card(entry.id, (await send(message, Cards(store, chat).entry(entry))).message_id)
+
+
 async def redraw(message: Message, card: Card) -> None:
     try:
         await message.edit_text(**card.message())
@@ -210,7 +214,12 @@ async def note(message: Message, command: CommandObject, bot: Bot, store: Store)
         await message.reply(Words(chat.language)("anonymous"))
         return
     text, marked = arguments(message)
+    kind = "payment" if command.command == "paid" else "expense"
     known = store.by_message(chat.id, message.message_id)
+    if not store.is_new_text(chat.id, message.message_id, message.text or message.caption or ""):
+        if known and not known.card:
+            await send_entry(message, store, chat, known)
+        return
     try:
         with store.all_or_nothing():
             author = register(store, chat, message.from_user)
@@ -222,15 +231,11 @@ async def note(message: Message, command: CommandObject, bot: Bot, store: Store)
             if command.command == "paid" and parts[0].person == author.id:
                 raise Unclear("paid_how")
             if known:
-                if message.edit_date is None or known.kind != ("payment" if command.command == "paid" else "expense"):
-                    entry = known
-                else:
-                    if not expense.shares:
-                        # an edit that only corrects the amount keeps the people chosen with the buttons
-                        parts = list(known.parts)
-                    entry = store.change(known, expense.amount, expense.currency, expense.what, parts)
+                if not expense.shares and known.kind == kind:
+                    # an edit that only corrects the amount keeps the people chosen with the buttons
+                    parts = list(known.parts)
+                entry = store.change(known, expense.amount, expense.currency, expense.what, parts, kind)
             else:
-                kind = "payment" if command.command == "paid" else "expense"
                 entry = store.add(
                     chat.id, kind, author.id, expense.amount, expense.currency, expense.what, parts,
                     author.user, message.message_id,
@@ -249,7 +254,7 @@ async def note(message: Message, command: CommandObject, bot: Bot, store: Store)
         except TelegramBadRequest as error:
             if "not modified" in error.message:
                 return
-    store.set_card(entry.id, (await send(message, card)).message_id)
+    await send_entry(message, store, chat, entry)
 
 
 def read_payment(text: str, home: str):
@@ -369,6 +374,8 @@ def shows(mode: str):
 async def press_join(query, bot, store, chat, values):
     person = register(store, chat, query.from_user)
     store.set_joins(person.id, True)
+    cards = Cards(store, chat)
+    await redraw(query.message, cards.everybody() if values else cards.greeting(example_for(chat)))
     return Words(chat.language)("joined")
 
 
@@ -401,7 +408,7 @@ async def press_delete(query, bot, store, chat, values):
 
 async def press_open(query, bot, store, chat, values):
     entry = entry_of(store, chat, values[0])
-    store.set_card(entry.id, (await send(query.message, Cards(store, chat).entry(entry))).message_id)
+    await send_entry(query.message, store, chat, entry)
 
 
 async def press_settled(query, bot, store, chat, values):
@@ -417,7 +424,7 @@ async def press_settled(query, bot, store, chat, values):
     entry = store.add(chat.id, "payment", giver, amount, values[4], "", [Part(taker)], query.from_user.id)
     cards = Cards(store, store.chat(chat.id))
     await redraw(query.message, cards.balance())
-    store.set_card(entry.id, (await send(query.message, cards.entry(entry))).message_id)
+    await send_entry(query.message, store, cards.chat, entry)
 
 
 async def press_list(query, bot, store, chat, values):

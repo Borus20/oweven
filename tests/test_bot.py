@@ -181,6 +181,41 @@ class Conversations(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.store.entries(-500)), 1)
         self.assertEqual(sum("dinner" in m["text"] for m in self.tg.messages), 1)
 
+    async def test_edits_without_a_new_word(self):
+        await self.everybody_in()
+        message = await self.ann.write("/add 30 dinner @Ann @Bo")
+        card = self.tg.say()
+        await self.bo.press(card, "Change")
+        await self.bo.press(card, "Cy")
+        await self.ann.edit(message, "/add 30 dinner @Ann @Bo")
+        self.assertEqual(self.balance(), {"Ann": 2000, "Bo": -1000, "Cy": -1000})
+        await self.bo.press(card, "Delete")
+        await self.bo.press(card, "Delete")
+        await self.ann.edit(message, "/add 30 dinner @Ann @Bo")
+        await self.tg.send("message", message)
+        self.assertEqual(self.store.entries(-500), [])
+        await self.ann.edit(message, "/add 31 dinner @Ann @Bo")
+        self.assertEqual(self.balance(), {"Ann": 1550, "Bo": -1550})
+
+    async def test_payment_turned_into_an_expense(self):
+        await self.everybody_in()
+        message = await self.ann.write("/paid 30 @cy_lon")
+        await self.ann.edit(message, "/add 30 dinner")
+        self.assertEqual(self.balance(), {"Ann": 2000, "Bo": -1000, "Cy": -1000})
+        self.assertIn("dinner · $30.00", clean(self.tg.say()))
+        await self.ann.edit(message, "/paid 30 @cy_lon")
+        self.assertEqual(clean(self.tg.say()), "Ann paid Cy $30.00")
+
+    async def test_who_has_joined(self):
+        await self.everybody_in()
+        self.assertIn("✓ Ann · Bo · Cy", clean(self.tg.messages[0]))
+        await self.ann.write("/people")
+        card = self.tg.say()
+        await self.ann.press(card, "Cy")
+        self.assertNotIn("✓ Cy", str(card["reply_markup"]))
+        await self.cy.press(card, "Count me in")
+        self.assertIn("✓ Cy", str(card["reply_markup"]))
+
     async def test_altered_buttons(self):
         await self.everybody_in()
         await self.ann.write("/add 30 dinner")
